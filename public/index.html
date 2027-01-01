@@ -1,0 +1,224 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Local video trimmer</title>
+<meta name="description" content="Trim and compress videos in your browser. Nothing is uploaded.">
+<style>
+:root{--bg:#eef1f4;--panel:#fff;--ink:#17212b;--mute:#5a6875;--line:#cbd3db;--accent:#f2b705;--on:#17212b;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121a22;--panel:#1b2631;--ink:#e8eef3;--mute:#9dadbb;--line:#344352;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#121a22;--panel:#1b2631;--ink:#e8eef3;--mute:#9dadbb;--line:#344352;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:24px 16px}h1{margin:0;font-size:1.7rem}h2{margin:0;font-size:1.1rem}p{margin:4px 0 16px;color:var(--mute)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px}
+video{width:100%;max-height:52vh;background:#000;border-radius:6px}
+button,select,input[type=text]{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px}
+button{cursor:pointer}.go{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:700;width:100%;padding:12px}
+button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid var(--accent)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}input[type=text]{width:9.5em;font-variant-numeric:tabular-nums}
+.strip{position:relative;height:44px;margin-top:12px}
+.strip div{position:absolute;top:8px;bottom:8px;left:0;right:0;background:var(--line);border-radius:4px}
+.strip #sel{background:var(--accent);right:auto}
+.strip input{position:absolute;inset:0;width:100%;margin:0;background:none;pointer-events:none;-webkit-appearance:none;appearance:none}
+.strip input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:16px;height:44px;background:var(--ink);border:2px solid var(--panel);border-radius:4px;cursor:ew-resize}
+.strip input::-moz-range-thumb{pointer-events:auto;width:14px;height:42px;background:var(--ink);border:2px solid var(--panel);border-radius:4px;cursor:ew-resize}
+progress{width:100%;accent-color:var(--accent)}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Trim your video</h1><p>Everything happens on this device. Your video is never uploaded.</p>
+<section><input type="file" id="file" accept="video/*,.mkv,.mov,.ts" aria-label="Choose a video"></section>
+<div id="editor" hidden>
+<section><video id="v" controls playsinline></video>
+<div class="strip"><div></div><div id="sel"></div><input type="range" id="ra" step="0.001" aria-label="Start"><input type="range" id="rb" step="0.001" aria-label="End"></div>
+<div class="row"><label>Start <input type="text" id="ta"></label><button id="ma">Set to playhead</button></div>
+<div class="row"><label>End <input type="text" id="tb"></label><button id="mb">Set to playhead</button></div>
+<div class="row"><button id="back">Back 1 frame</button><button id="fwd">Forward 1 frame</button><button id="play">Play selection</button></div>
+<div class="row" id="len"></div></section>
+<section><h2>1. Trim</h2>
+<div class="row"><label>Cut <select id="mode"><option value="exact">Exact (re-encodes)</option><option value="smart">Smart cut (experimental)</option><option value="fast">Instant (starts at a keyframe)</option></select></label></div>
+<div class="row" id="tip" role="status"></div>
+<div class="row"><button class="go" id="go">Trim video</button></div>
+<div class="row" id="msg" role="status"></div><button class="go" id="save" hidden>Save trimmed video</button></section>
+<section id="step2" hidden><h2>2. Compress (optional)</h2>
+<div class="row"><label>Quality <select id="q"></select></label><span id="est"></span></div>
+<div class="row"><button class="go" id="go2">Compress clip</button></div>
+<div class="row" id="msg2" role="status"></div><button class="go" id="save2" hidden>Save compressed video</button></section>
+<progress id="bar" max="1" value="0" hidden></progress><button id="cancel" hidden>Cancel</button></div></main>
+<script src="vendor/mediabunny.min.js"></script>
+<script>
+const M=Mediabunny,$=id=>document.getElementById(id),v=$('v');
+let trimmed,small,smallName,clipLen=0,file,dur=0,a=0,b=0,fps=30,short=0,portrait=false,first=0,out,name,conv,stop=null;
+const Q={1080:[5e6,128e3],720:[25e5,128e3],480:[12e5,96e3],360:[7e5,96e3],240:[4e5,64e3],144:[2e5,48e3]};
+const fmt=s=>{let m=Math.round(s*1000),p=(n,l=2)=>String(n).padStart(l,'0');return p(Math.floor(m/36e5))+':'+p(Math.floor(m/6e4)%60)+':'+p(Math.floor(m/1000)%60)+'.'+p(m%1000,3)};
+const parse=t=>{const x=t.trim().split(':').map(Number);return t.trim()&&x.every(n=>n>=0)?x.reduce((s,n)=>s*60+n,0):NaN};
+const msg=t=>$('msg').textContent=t;
+const open=(src=file)=>new M.Input({source:new M.BlobSource(src),formats:M.ALL_FORMATS});
+function draw(){
+ $('ra').value=a;$('rb').value=b;$('ta').value=fmt(a);$('tb').value=fmt(b);
+ $('sel').style.left=a/dur*100+'%';$('sel').style.width=(b-a)/dur*100+'%';
+ $('len').textContent='Clip length: '+fmt(b-a);
+ reset();
+}
+function reset(){trimmed=out=small=null;$('save').hidden=$('step2').hidden=true;msg('')}
+function estimate(){
+ const q=Q[$('q').value];
+ $('est').textContent=q?'About '+((q[0]+q[1])*clipLen/8e6).toFixed(1)+' MB':'';
+ $('go2').disabled=!q;small=null;$('save2').hidden=true;$('msg2').textContent='';
+}
+function set(which,t,seek=true){
+ if(!isFinite(t))return draw();
+ if(which=='a'){a=Math.max(0,Math.min(t,dur-.05));if(b<=a)b=dur}
+ else{b=Math.min(dur,Math.max(t,.05));if(a>=b)a=0}
+ if(seek)v.currentTime=which=='a'?a:b;draw();
+}
+$('file').onchange=async e=>{
+ file=e.target.files[0];if(!file)return;$('editor').hidden=false;$('go').disabled=true;msg('Reading video…');
+ try{
+  const input=open(),track=await input.getPrimaryVideoTrack();if(!track)throw Error('No video track found');
+  first=Math.max(0,await track.getFirstTimestamp());dur=await input.computeDuration()-first;
+  const w=await track.getDisplayWidth(),h=await track.getDisplayHeight();portrait=h>w;short=Math.min(w,h);
+  fps=(await track.computePacketStats(120)).averagePacketRate||30;
+  $('q').replaceChildren(new Option('Choose a quality','0'),...Object.keys(Q).map(Number).sort((x,y)=>y-x).filter(p=>p<short).map(p=>new Option(p+'p',p)));
+  const codec=await track.getCodec(),label={avc:'H.264',hevc:'HEVC',vp9:'VP9',vp8:'VP8',av1:'AV1'}[codec]||'an unrecognised format';
+  const decodes=await track.canDecode(),big=file.size>1e9;
+  const pick=!decodes?'fast':codec=='avc'&&!big?'smart':'exact';
+  $('mode').value=pick;
+  $('tip').textContent='This video is '+label+'. Recommended: '+(pick=='smart'?'Smart cut, which is quick and starts where you choose.':pick=='fast'?'Instant, because this browser cannot decode the video for the other two.':codec=='avc'?'Exact, because this file is too large for Smart cut to handle safely. Use Instant if speed matters more.':'Exact, because Smart cut only works on H.264. Use Instant if speed matters more.');
+  URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(file);
+  $('ra').max=$('rb').max=dur;a=0;b=dur;draw();$('go').disabled=false;msg('');
+ }catch(err){msg('Could not read this video. Try an MP4, MOV, MKV or WebM file. ('+err.message+')')}
+};
+v.onerror=()=>msg('This browser cannot preview the file. You can still type the start and end times.');
+$('ra').oninput=e=>set('a',+e.target.value);$('rb').oninput=e=>set('b',+e.target.value);
+$('ta').onchange=e=>set('a',parse(e.target.value));$('tb').onchange=e=>set('b',parse(e.target.value));
+$('ma').onclick=()=>set('a',v.currentTime,false);$('mb').onclick=()=>set('b',v.currentTime,false);
+$('back').onclick=()=>{v.pause();v.currentTime-=1/fps};$('fwd').onclick=()=>{v.pause();v.currentTime+=1/fps};
+$('play').onclick=()=>{v.currentTime=a;stop=b;v.play()};
+v.ontimeupdate=()=>{if(stop!==null&&v.currentTime>=stop){v.pause();stop=null}};
+$('q').onchange=estimate;$('mode').onchange=reset;
+
+let cancelled=false;
+const check=()=>{if(cancelled)throw new M.ConversionCanceledError()};
+const nals=d=>{const r=[];let i=0;while(i+4<=d.length){const n=new DataView(d.buffer,d.byteOffset+i,4).getUint32(0);i+=4;r.push(d.subarray(i,i+n));i+=n}return r};
+const annexb=list=>{const o=new Uint8Array(list.reduce((s,n)=>s+n.length+4,0));let i=0;for(const n of list){o[i+3]=1;o.set(n,i+4);i+=n.length+4}return o};
+function paramSets(desc){
+ const d=new Uint8Array(desc.buffer||desc,desc.byteOffset||0,desc.byteLength),r=[];let i=5;
+ for(const mask of[31,255]){let c=d[i++]&mask;while(c--){const n=d[i]<<8|d[i+1];r.push(d.subarray(i+2,i+2+n));i+=2+n}}
+ return r;
+}
+// Re-encodes only the frames between the chosen start and the next keyframe, then copies the rest.
+async function smartCut(start,end){
+ const input=open(),vt=await input.getPrimaryVideoTrack();
+ if(await vt.getCodec()!='avc')throw Error('it only works on H.264 video');
+ const dc=await vt.getDecoderConfig(),sink=new M.EncodedPacketSink(vt),opt={verifyKeyPackets:true};
+ const k0=await sink.getKeyPacket(start,opt)||await sink.getFirstPacket(opt);
+ const onKey=start-k0.timestamp<.5/fps;
+ const k1=onKey?k0:await sink.getNextKeyPacket(k0,opt);
+ if(!k1||k1.timestamp>=end)throw Error('there is no keyframe inside the clip');
+ const desc=dc.description,sets=desc?paramSets(desc):[];
+ const units=p=>desc?nals(p.data):null;
+ if(desc&&!units(k1).some(n=>(n[0]&31)==5))throw Error('this video’s keyframes are not safe to join');
+ const head=[];let meta;
+ if(!onKey){
+  let error;
+  const enc=new VideoEncoder({output:(c,m)=>{head.push(M.EncodedPacket.fromEncodedChunk(c));if(m.decoderConfig)meta=m},error:e=>error=e});
+  const stats=await vt.computePacketStats(200);
+  enc.configure({codec:dc.codec,width:await vt.getCodedWidth(),height:await vt.getCodedHeight(),bitrate:Math.round(Math.max(stats.averageBitrate*1.5,1e6)),framerate:fps,avc:{format:'annexb'}});
+  let i=0;
+  for await(const s of new M.VideoSampleSink(vt).samples(start,k1.timestamp)){
+   const raw=s.toVideoFrame(),ts=Math.max(0,s.timestamp-start),stopAt=Math.min(s.timestamp+s.duration,k1.timestamp);
+   const f=new VideoFrame(raw,{timestamp:Math.round(ts*1e6),duration:Math.round((stopAt-start-ts)*1e6)});
+   enc.encode(f,{keyFrame:i++==0});f.close();raw.close();s.close();check();
+   while(enc.encodeQueueSize>8)await new Promise(r=>setTimeout(r,5));
+  }
+  await enc.flush();enc.close();if(error)throw error;
+ }
+ const target=new M.BufferTarget(),output=new M.Output({format:new M.Mp4OutputFormat(),target});
+ const vs=new M.EncodedVideoPacketSource('avc');output.addVideoTrack(vs,{rotation:await vt.getRotation()});
+ const audio=[];
+ for(const at of await input.getAudioTracks()){const src=new M.EncodedAudioPacketSource(await at.getCodec());output.addAudioTrack(src);audio.push([at,src])}
+ await output.start();
+ const info={decoderConfig:{codec:dc.codec,codedWidth:await vt.getCodedWidth(),codedHeight:await vt.getCodedHeight()}};
+ const videoJob=async()=>{
+  for(const p of head)await vs.add(p,info);
+  const put=p=>{
+   let data=p.data;
+   if(desc){const u=nals(data);data=annexb(u.some(n=>(n[0]&31)==5)?[...sets,...u]:u)}
+   return vs.add(new M.EncodedPacket(data,p.type,p.timestamp-start<0?0:p.timestamp-start,p.duration),info);
+  };
+  let held=[];
+  for(let p=k1;p&&held.length<17;p=await sink.getNextPacket(p)){
+   check();held.push(p);
+   if(p.timestamp<end){for(const x of held)await put(x);held=[];$('bar').value=(p.timestamp-start)/(end-start)}
+  }
+  vs.close();
+ };
+ const audioJob=async([at,src])=>{
+  const s=new M.EncodedPacketSink(at),m={decoderConfig:await at.getDecoderConfig()};
+  for(let p=await s.getPacket(start)||await s.getFirstPacket();p&&p.timestamp<end;p=await s.getNextPacket(p)){
+   check();if(p.timestamp>=start)await src.add(p.clone({timestamp:p.timestamp-start}),m);
+  }
+  src.close();
+ };
+ await Promise.all([videoJob(),...audio.map(audioJob)]);
+ await output.finalize();
+ return new Blob([target.buffer],{type:'video/mp4'});
+}
+
+async function run(Format,start,end,exact,src=file,height=0){
+ const q=Q[height];
+ let target,handle;
+ try{const dir=await navigator.storage.getDirectory();handle=await dir.getFileHandle(height?'small.tmp':'clip.tmp',{create:true});target=new M.StreamTarget(await handle.createWritable(),{chunked:true})}
+ catch{handle=null;target=new M.BufferTarget()}
+ const output=new M.Output({format:new Format(),target});
+ const video=exact?{forceTranscode:true,hardwareAcceleration:'prefer-hardware',bitrate:q?q[0]:M.QUALITY_VERY_HIGH}:{};
+ if(q)video[portrait?'width':'height']=+height;
+ conv=await M.Conversion.init({input:open(src),output,video,audio:q?{forceTranscode:true,bitrate:q[1]}:{},trim:start===undefined?undefined:{start,end},showWarnings:false});
+ const lost=conv.discardedTracks.some(d=>d.track.type=='audio');
+ if(!conv.isValid||lost){await output.cancel().catch(()=>{});return null}
+ conv.onProgress=p=>$('bar').value=p;
+ await conv.execute();
+ const type=await output.getMimeType();
+ return handle?new Blob([await handle.getFile()],{type}):new Blob([target.buffer],{type});
+}
+const busy=x=>{for(const id of['go','go2','file','q','mode','ra','rb','ta','tb','ma','mb'])$(id).disabled=x;$('bar').hidden=$('cancel').hidden=!x;$('bar').value=0;if(!x)$('go2').disabled=!Q[$('q').value]};
+const base=()=>file.name.replace(/\.[^.]+$/,'');
+const done=(blob,t0)=>'Done in '+((performance.now()-t0)/1000).toFixed(1)+' s, '+(blob.size/1e6).toFixed(1)+' MB';
+const cantEncode='this browser cannot encode this video with its audio. Try the latest Chrome or Edge';
+$('go').onclick=async()=>{
+ reset();busy(true);msg('Trimming…');cancelled=false;const t0=performance.now();
+ try{
+  let start=a+first,end=b+first,note='',ext='mp4',blob=null;
+  const mode=$('mode').value;
+  if(a<.001&&b>dur-.001){blob=file;ext=file.name.split('.').pop();note='. Nothing to trim, so this is the whole video'}
+  else{
+   if(mode=='fast'){
+    const sink=new M.EncodedPacketSink(await open().getPrimaryVideoTrack());
+    const key=await sink.getKeyPacket(start,{verifyKeyPackets:true});if(key)start=key.timestamp;
+    note='. Starts at '+fmt(start-first);
+   }
+   if(mode=='smart'){try{blob=await smartCut(start,end)}catch(e){if(cancelled)throw e;note='. Smart cut was not possible ('+e.message+'), so Exact was used';$('bar').value=0}}
+   if(!blob)blob=await run(M.Mp4OutputFormat,start,end,mode!='fast');
+   if(!blob){ext='webm';blob=await run(M.WebMOutputFormat,start,end,mode!='fast')}
+   if(!blob)throw Error(cantEncode);
+  }
+  trimmed=out=blob;clipLen=end-start;name=base()+'-trimmed.'+ext;
+  msg(done(blob,t0)+note);$('save').hidden=$('step2').hidden=false;$('q').value='0';estimate();
+ }catch(err){msg(err.name=='ConversionCanceledError'?'Cancelled.':'Trimming failed: '+err.message+'.')}
+ busy(false);
+};
+$('go2').onclick=async()=>{
+ const h=$('q').value;estimate();busy(true);$('msg2').textContent='Compressing…';cancelled=false;const t0=performance.now();
+ try{
+  let ext='mp4',blob=await run(M.Mp4OutputFormat,undefined,undefined,true,trimmed,h);
+  if(!blob){ext='webm';blob=await run(M.WebMOutputFormat,undefined,undefined,true,trimmed,h)}
+  if(!blob)throw Error(cantEncode);
+  small=blob;smallName=base()+'-trimmed-'+h+'p.'+ext;$('msg2').textContent=done(blob,t0);$('save2').hidden=false;
+ }catch(err){$('msg2').textContent=err.name=='ConversionCanceledError'?'Cancelled.':'Compressing failed: '+err.message+'.'}
+ busy(false);
+};
+$('cancel').onclick=()=>{cancelled=true;conv&&conv.cancel()};
+function give(data,filename){
+ const l=document.createElement('a');l.href=URL.createObjectURL(data);l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),60000);
+}
+$('save').onclick=()=>give(out,name);
+$('save2').onclick=()=>give(small,smallName);
+</script></body></html>
