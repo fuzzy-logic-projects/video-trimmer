@@ -27,14 +27,19 @@ button{transition:background-color .15s,transform .1s}
 button:not(:disabled):hover{background:var(--accent);border-color:var(--accent);color:var(--on)}
 .go:not(:disabled):hover{filter:brightness(1.1)}
 button:not(:disabled):active{transform:scale(.95)}
+details{margin-bottom:12px}summary{cursor:pointer}
+.time{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.seg{font:inherit;font-variant-numeric:tabular-nums;color:inherit;background:none;border:0;border-radius:3px;padding:2px;width:2.4ch;box-sizing:content-box;text-align:center}
+.seg[maxlength="3"]{width:3.4ch}.seg:focus{background:var(--accent);color:var(--on);outline:0}
 </style></head><body><main>
 <h1>Trim your video</h1><p>Everything happens on this device. Your video is never uploaded.</p>
+<details><summary>Learn Shortcut Keys</summary><ul><li><b>Ctrl + O</b> (Cmd + O on Mac): upload a video</li><li><b>Space</b>: play or pause the selection</li><li><b>Enter</b>: trim the video (on a highlighted button, presses that button)</li><li><b>Tab</b> / <b>Shift + Tab</b>: next / previous box</li><li><b>Digits</b>: the cursor moves on by itself when a box is full</li></ul></details>
 <section><input type="file" id="file" accept="video/*,.mkv,.mov,.ts" aria-label="Choose a video"></section>
 <div id="editor" hidden>
 <section><video id="v" controls playsinline></video>
 <div class="strip"><div></div><div id="sel"></div><input type="range" id="ra" step="0.001" aria-label="Start"><input type="range" id="rb" step="0.001" aria-label="End"></div>
-<div class="row"><label>Start <input type="text" id="ta"></label></div>
-<div class="row"><label>End <input type="text" id="tb"></label></div>
+<div class="row"><span>Start From - End At :</span><span class="time" id="ta"><input class="seg" id="ta0" inputmode="numeric" maxlength="2" size="2" autocomplete="off" aria-label="Start hours">:<input class="seg" id="ta1" inputmode="numeric" maxlength="2" size="2" autocomplete="off" aria-label="Start minutes">:<input class="seg" id="ta2" inputmode="numeric" maxlength="2" size="2" autocomplete="off" aria-label="Start seconds">.<input class="seg" id="ta3" inputmode="numeric" maxlength="3" size="3" autocomplete="off" aria-label="Start milliseconds"></span><span>-</span><span class="time" id="tb"><input class="seg" id="tb0" inputmode="numeric" maxlength="2" size="2" autocomplete="off" aria-label="End hours">:<input class="seg" id="tb1" inputmode="numeric" maxlength="2" size="2" autocomplete="off" aria-label="End minutes">:<input class="seg" id="tb2" inputmode="numeric" maxlength="2" size="2" autocomplete="off" aria-label="End seconds">.<input class="seg" id="tb3" inputmode="numeric" maxlength="3" size="3" autocomplete="off" aria-label="End milliseconds"></span></div>
+
 <div class="row"><button id="back">◀ Tiny step back</button><button id="fwd">Tiny step forward ▶</button><button id="play">Play selection</button></div>
 <div class="row" id="len"></div></section>
 <section><h2>1. Trim</h2>
@@ -56,11 +61,38 @@ const M=Mediabunny,$=id=>document.getElementById(id),v=$('v');
 let trimmed,small,smallName,clipLen=0,file,dur=0,a=0,b=0,fps=30,short=0,portrait=false,first=0,out,name,conv,stop=null;
 const Q={1080:[5e6,128e3],720:[25e5,128e3],480:[12e5,96e3],360:[7e5,96e3],240:[4e5,64e3],144:[2e5,48e3]};
 const fmt=s=>{let m=Math.round(s*1000),p=(n,l=2)=>String(n).padStart(l,'0');return p(Math.floor(m/36e5))+':'+p(Math.floor(m/6e4)%60)+':'+p(Math.floor(m/1000)%60)+'.'+p(m%1000,3)};
-const parse=t=>{const x=t.trim().split(':').map(Number);return t.trim()&&x.every(n=>n>=0)?x.reduce((s,n)=>s*60+n,0):NaN};
 const msg=t=>$('msg').textContent=t;
 const open=(src=file)=>new M.Input({source:new M.BlobSource(src),formats:M.ALL_FORMATS});
+const segs=[...document.querySelectorAll('.seg')];
+const show=(id,s)=>{const parts=fmt(s).split(/[:.]/);$(id).querySelectorAll('.seg').forEach((el,i)=>el.value=parts[i]);$(id).dataset.was=parts.join()};
+function commit(id){
+ const x=[...$(id).querySelectorAll('.seg')].map((el,i)=>el.value.padStart(i==3?3:2,'0'));
+ if(x.join()==$(id).dataset.was)return;
+ set(id=='ta'?'a':'b',x[0]*3600+x[1]*60+ +x[2]+x[3]/1000);
+}
+segs.forEach((el,i)=>{
+ el.onfocus=()=>el.select();el.onmouseup=e=>e.preventDefault();
+ el.oninput=()=>{el.value=el.value.replace(/\D/g,'');if(el.value.length==el.maxLength&&segs[i+1])segs[i+1].focus()};
+});
+for(const id of['ta','tb'])$(id).addEventListener('focusout',e=>{if(!$(id).contains(e.relatedTarget))commit(id)});
+function toggle(){
+ if(!v.paused)return v.pause();
+ if(v.currentTime<a||v.currentTime>=b-.05)v.currentTime=a;
+ stop=b;v.play();
+}
+addEventListener('keydown',e=>{
+ const key=e.key,ready=!$('editor').hidden;
+ if((e.ctrlKey||e.metaKey)&&key.toLowerCase()=='o'){e.preventDefault();if(!$('file').disabled)$('file').click();return}
+ if(!ready||e.ctrlKey||e.metaKey||e.altKey)return;
+ if(key==' '){e.preventDefault();e.stopPropagation();if(!e.repeat)toggle()}
+ else if(key=='Enter'&&!e.target.closest('button,summary,#file')){
+  e.preventDefault();if(e.repeat||$('go').disabled)return;
+  const group=e.target.closest('.time');if(group)commit(group.id);$('go').click();
+ }
+},true);
+addEventListener('keyup',e=>{if(e.key==' '&&!$('editor').hidden)e.preventDefault()},true);
 function draw(){
- $('ra').value=a;$('rb').value=b;$('ta').value=fmt(a);$('tb').value=fmt(b);
+ $('ra').value=a;$('rb').value=b;show('ta',a);show('tb',b);
  $('sel').style.left=a/dur*100+'%';$('sel').style.width=(b-a)/dur*100+'%';
  $('len').textContent='Clip length: '+fmt(b-a);
  reset();
@@ -91,12 +123,12 @@ $('file').onchange=async e=>{
   $('mode').value=pick;
   $('tip').textContent='This video is '+label+'. Recommended: '+(pick=='smart'?'Smart cut, which is quick and starts where you choose.':pick=='fast'?'Instant, because this browser cannot decode the video for the other two.':codec=='avc'?'Exact, because this file is too large for Smart cut to handle safely. Use Instant if speed matters more.':'Exact, because Smart cut only works on H.264. Use Instant if speed matters more.');
   URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(file);
-  $('ra').max=$('rb').max=dur;a=0;b=dur;draw();$('go').disabled=false;msg('');
+  $('ra').max=$('rb').max=dur;a=0;b=dur;draw();$('go').disabled=false;msg('');segs[0].focus();
  }catch(err){msg('Could not read this video. Try an MP4, MOV, MKV or WebM file. ('+err.message+')')}
 };
 v.onerror=()=>msg('This browser cannot preview the file. You can still type the start and end times.');
 $('ra').oninput=e=>set('a',+e.target.value);$('rb').oninput=e=>set('b',+e.target.value);
-$('ta').onchange=e=>set('a',parse(e.target.value));$('tb').onchange=e=>set('b',parse(e.target.value));
+
 
 $('back').onclick=()=>{v.pause();v.currentTime-=1/fps};$('fwd').onclick=()=>{v.pause();v.currentTime+=1/fps};
 $('play').onclick=()=>{v.currentTime=a;stop=b;v.play()};
@@ -187,7 +219,7 @@ async function run(Format,start,end,exact,src=file,height=0){
  const type=await output.getMimeType();
  return handle?new Blob([await handle.getFile()],{type}):new Blob([target.buffer],{type});
 }
-const busy=x=>{for(const id of['go','go2','file','q','mode','ra','rb','ta','tb'])$(id).disabled=x;$('bar').hidden=$('cancel').hidden=!x;$('bar').value=0;if(!x)$('go2').disabled=!Q[$('q').value]};
+const busy=x=>{for(const s of segs)s.disabled=x;for(const id of['go','go2','file','q','mode','ra','rb'])$(id).disabled=x;$('bar').hidden=$('cancel').hidden=!x;$('bar').value=0;if(!x)$('go2').disabled=!Q[$('q').value]};
 const base=()=>file.name.replace(/\.[^.]+$/,'');
 const done=(blob,t0)=>'Done in '+((performance.now()-t0)/1000).toFixed(1)+' s, '+(blob.size/1e6).toFixed(1)+' MB';
 const cantEncode='this browser cannot encode this video with its audio. Try the latest Chrome or Edge';

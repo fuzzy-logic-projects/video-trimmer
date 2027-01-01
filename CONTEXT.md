@@ -52,3 +52,8 @@ MP4 by default, WebM if the browser cannot keep the audio in MP4 (Exact, Instant
 - Smart cut needs a keyframe inside the clip, may run a few frames past the end, and its join may not play in every player.
 - Large files can run out of memory.
 - Compressing after Exact re-encodes twice.
+
+## Time entry and shortcuts
+- The label is "Start From - End At". Each time has digit-only boxes (HH, MM, SS, milliseconds) that auto-advance. The first box is focused after upload.
+- Ctrl/Cmd + O uploads, Space plays or pauses the selection, Enter trims (or presses a focused button), Tab and Shift + Tab move between boxes.
+- The shortcuts are listed under "Learn Shortcut Keys".
