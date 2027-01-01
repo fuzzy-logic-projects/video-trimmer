@@ -64,3 +64,9 @@ MP4 by default, WebM if the browser cannot keep the audio in MP4 (Exact, Instant
 - If the folder is missing, the app asks for a different one. Existing files are not overwritten: a number is added to the name.
 - With no folder chosen, or after "Use default Downloads", files go to the normal download folder.
 - The homepage recommends Google Chrome on a computer.
+
+## File names and extra shortcut
+- Saved name: `<name>_HH_MM_SS-HH_MM_SS.<ext>`, using the selected times. `_` replaces `:`, which Windows does not allow. Compressed files add the quality, such as `_360p`.
+- `<name>` starts as the original file name and can be edited. "Add timestamps" (ticked by default) turns the times off.
+- Shift + Enter trims and then saves.
+- The homepage has a "How it works and your privacy" section with a link to the source code. Keep it accurate when behaviour changes.

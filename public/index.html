@@ -31,10 +31,17 @@ details{margin-bottom:12px}summary{cursor:pointer}
 .time{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
 .seg{font:inherit;font-variant-numeric:tabular-nums;color:inherit;background:none;border:0;border-radius:3px;padding:2px;width:2.4ch;box-sizing:content-box;text-align:center}
 .seg[maxlength="3"]{width:3.4ch}.seg:focus{background:var(--accent);color:var(--on);outline:0}
+a{color:inherit}#nm{width:16em;max-width:100%}
 </style></head><body><main>
 <h1>Trim your video</h1><p>Everything happens on this device. Your video is never uploaded.</p>
 <p>For the best experience, use Google Chrome on a computer.</p>
-<details><summary>Learn Shortcut Keys</summary><ul><li><b>Ctrl + O</b> (Cmd + O on Mac): upload a video</li><li><b>Space</b>: play or pause the selection</li><li><b>Enter</b>: trim the video (on a highlighted button, presses that button)</li><li><b>Tab</b> / <b>Shift + Tab</b>: next / previous box</li><li><b>Digits</b>: the cursor moves on by itself when a box is full</li></ul></details>
+<details><summary>Learn Shortcut Keys</summary><ul><li><b>Ctrl + O</b> (Cmd + O on Mac): upload a video</li><li><b>Space</b>: play or pause the selection</li><li><b>Enter</b>: trim the video (on a highlighted button, presses that button)</li><li><b>Shift + Enter</b>: trim and save the video</li><li><b>Tab</b> / <b>Shift + Tab</b>: next / previous box</li><li><b>Digits</b>: the cursor moves on by itself when a box is full</li></ul></details>
+<details><summary>How it works and your privacy</summary>
+<p><b>Using it:</b> upload a video, choose the start and end, then press Trim video and save. Compressing is optional.</p>
+<p><b>Your video stays on your device.</b> Your browser does all the work, and the video is never uploaded. The app has no accounts, ads, analytics or tracking cookies.</p>
+<p><b>What is kept:</b> your chosen save folder and temporary working copies of clips stay in this browser. Clearing the site data removes them.</p>
+<p><b>Hosting:</b> the site is served by Cloudflare, which, like any web host, can see basic visit details such as your IP address. It does not receive your video.</p>
+<p><b>Check for yourself:</b> read the <a href="https://github.com/fuzzy-logic-projects/video-trimmer" target="_blank" rel="noopener">source code</a>, or open your browser’s Network tab (F12) while trimming.</p></details>
 <section><input type="file" id="file" accept="video/*,.mkv,.mov,.ts" aria-label="Choose a video"></section>
 <section id="folder" hidden><div class="row"><button id="pick">Choose save folder</button><button id="unpick" hidden>Use default Downloads</button></div>
 <div class="row" id="where" role="status"></div></section>
@@ -51,6 +58,8 @@ details{margin-bottom:12px}summary{cursor:pointer}
 <ul class="help"><li><b>Smart cut:</b> Fast, and starts where you choose. Only works with H.264 videos. Play the result once to check it.</li>
 <li><b>Exact:</b> The most precise, but the slowest. Use it when Smart cut does not work.</li>
 <li><b>Instant:</b> The fastest, with no quality loss. The clip may start a few seconds early, so it can be longer than you chose.</li></ul>
+<div class="row"><label>File name <input type="text" id="nm"></label><label><input type="checkbox" id="stamp" checked> Add timestamps</label></div>
+<div class="row" id="preview"></div>
 <div class="row"><button class="go" id="go">Trim video</button></div>
 <div class="row" id="msg" role="status"></div><button class="go" id="save" hidden>Save trimmed video</button></section>
 <section id="step2" hidden><h2>2. Compress (optional)</h2>
@@ -61,7 +70,7 @@ details{margin-bottom:12px}summary{cursor:pointer}
 <script src="vendor/mediabunny.min.js"></script>
 <script>
 const M=Mediabunny,$=id=>document.getElementById(id),v=$('v');
-let trimmed,small,smallName,clipLen=0,file,dur=0,a=0,b=0,fps=30,short=0,portrait=false,first=0,out,name,conv,stop=null;
+let trimExt,trimTimes,smallExt,smallH,trimmed,small,smallName,clipLen=0,file,dur=0,a=0,b=0,fps=30,short=0,portrait=false,first=0,out,name,conv,stop=null;
 const Q={1080:[5e6,128e3],720:[25e5,128e3],480:[12e5,96e3],360:[7e5,96e3],240:[4e5,64e3],144:[2e5,48e3]};
 const fmt=s=>{let m=Math.round(s*1000),p=(n,l=2)=>String(n).padStart(l,'0');return p(Math.floor(m/36e5))+':'+p(Math.floor(m/6e4)%60)+':'+p(Math.floor(m/1000)%60)+'.'+p(m%1000,3)};
 const msg=t=>$('msg').textContent=t;
@@ -88,18 +97,30 @@ addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&key.toLowerCase()=='o'){e.preventDefault();if(!$('file').disabled)$('file').click();return}
  if(!ready||e.ctrlKey||e.metaKey||e.altKey)return;
  if(key=='Tab'&&!e.shiftKey&&e.target===segs[segs.length-1]){e.preventDefault();segs[0].focus();return}
- if(key==' '){e.preventDefault();e.stopPropagation();if(!e.repeat)toggle()}
- else if(key=='Enter'&&!e.target.closest('button,summary,#file')){
+ if(key==' '&&e.target.id!='nm'){e.preventDefault();e.stopPropagation();if(!e.repeat)toggle()}
+ else if(key=='Enter'&&(e.shiftKey||!e.target.closest('button,summary,a,#file'))){
   e.preventDefault();if(e.repeat||$('go').disabled)return;
-  const group=e.target.closest('.time');if(group)commit(group.id);$('go').click();
+  const group=e.target.closest('.time');if(group)commit(group.id);if(e.shiftKey)trimAndSave();else $('go').click();
  }
 },true);
-addEventListener('keyup',e=>{if(e.key==' '&&!$('editor').hidden)e.preventDefault()},true);
+addEventListener('keyup',e=>{if(e.key==' '&&e.target.id!='nm'&&!$('editor').hidden)e.preventDefault()},true);
+const clock=s=>fmt(s).slice(0,8).replaceAll(':','_');
+function fileName(ext,[from,to],height){
+ const first=$('nm').value.replace(/[\\\/:*?"<>|\x00-\x1f]/g,'_').trim().replace(/^\.+|\.+$/g,'')||'video';
+ return first+($('stamp').checked?'_'+clock(from)+'-'+clock(to):'')+(height?'_'+height+'p':'')+'.'+ext;
+}
+function preview(){if(file)$('preview').textContent='Saves as: '+fileName(trimExt&&trimmed?trimExt:'mp4',[a,b])}
+$('nm').oninput=$('stamp').onchange=preview;
+async function trimAndSave(){
+ if(folder)await folder.requestPermission({mode:'readwrite'}).catch(()=>{});
+ await $('go').onclick();
+ if(trimmed)await $('save').onclick();
+}
 function draw(){
  $('ra').value=a;$('rb').value=b;show('ta',a);show('tb',b);
  $('sel').style.left=a/dur*100+'%';$('sel').style.width=(b-a)/dur*100+'%';
  $('len').textContent='Clip length: '+fmt(b-a);
- reset();
+ reset();preview();
 }
 function reset(){trimmed=out=small=null;$('save').hidden=$('step2').hidden=true;msg('')}
 function estimate(){
@@ -127,7 +148,7 @@ $('file').onchange=async e=>{
   $('mode').value=pick;
   $('tip').textContent='This video is '+label+'. Recommended: '+(pick=='smart'?'Smart cut, which is quick and starts where you choose.':pick=='fast'?'Instant, because this browser cannot decode the video for the other two.':codec=='avc'?'Exact, because this file is too large for Smart cut to handle safely. Use Instant if speed matters more.':'Exact, because Smart cut only works on H.264. Use Instant if speed matters more.');
   URL.revokeObjectURL(v.src);v.src=URL.createObjectURL(file);
-  $('ra').max=$('rb').max=dur;a=0;b=dur;draw();$('go').disabled=false;msg('');segs[0].focus();
+  $('ra').max=$('rb').max=dur;a=0;b=dur;draw();$('go').disabled=false;msg('');segs[0].focus();$('nm').value=base();preview();
  }catch(err){msg('Could not read this video. Try an MP4, MOV, MKV or WebM file. ('+err.message+')')}
 };
 v.onerror=()=>msg('This browser cannot preview the file. You can still type the start and end times.');
@@ -244,7 +265,7 @@ $('go').onclick=async()=>{
    if(!blob){ext='webm';blob=await run(M.WebMOutputFormat,start,end,mode!='fast')}
    if(!blob)throw Error(cantEncode);
   }
-  trimmed=out=blob;clipLen=end-start;name=base()+'-trimmed.'+ext;
+  trimmed=out=blob;clipLen=end-start;trimExt=ext;trimTimes=[a,b];preview();
   msg(done(blob,t0)+note);$('save').hidden=$('step2').hidden=false;$('q').value='0';estimate();
  }catch(err){msg(err.name=='ConversionCanceledError'?'Cancelled.':'Trimming failed: '+err.message+'.')}
  busy(false);
@@ -255,7 +276,7 @@ $('go2').onclick=async()=>{
   let ext='mp4',blob=await run(M.Mp4OutputFormat,undefined,undefined,true,trimmed,h);
   if(!blob){ext='webm';blob=await run(M.WebMOutputFormat,undefined,undefined,true,trimmed,h)}
   if(!blob)throw Error(cantEncode);
-  small=blob;smallName=base()+'-trimmed-'+h+'p.'+ext;$('msg2').textContent=done(blob,t0);$('save2').hidden=false;
+  small=blob;smallExt=ext;smallH=h;$('msg2').textContent=done(blob,t0);$('save2').hidden=false;
  }catch(err){$('msg2').textContent=err.name=='ConversionCanceledError'?'Cancelled.':'Compressing failed: '+err.message+'.'}
  busy(false);
 };
@@ -295,6 +316,6 @@ async function give(data,filename,say){
   say('Saved to '+dir.name+' as '+free);
  }catch(e){say(e.name=='NotFoundError'?'The folder “'+dir.name+'” was not found. Choose a different save folder, then press Save again.':'Could not save: '+e.message)}
 }
-$('save').onclick=()=>give(out,name,msg);
-$('save2').onclick=()=>give(small,smallName,s=>$('msg2').textContent=s);
+$('save').onclick=()=>give(out,fileName(trimExt,trimTimes),msg);
+$('save2').onclick=()=>give(small,fileName(smallExt,trimTimes,smallH),s=>$('msg2').textContent=s);
 </script></body></html>
