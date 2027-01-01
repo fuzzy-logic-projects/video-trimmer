@@ -22,19 +22,27 @@ button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid var(-
 .strip input::-webkit-slider-thumb{-webkit-appearance:none;pointer-events:auto;width:16px;height:44px;background:var(--ink);border:2px solid var(--panel);border-radius:4px;cursor:ew-resize}
 .strip input::-moz-range-thumb{pointer-events:auto;width:14px;height:42px;background:var(--ink);border:2px solid var(--panel);border-radius:4px;cursor:ew-resize}
 progress{width:100%;accent-color:var(--accent)}[hidden]{display:none!important}
+.help{margin:10px 0 0;padding-left:20px;color:var(--mute)}
+button{transition:background-color .15s,transform .1s}
+button:not(:disabled):hover{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.go:not(:disabled):hover{filter:brightness(1.1)}
+button:not(:disabled):active{transform:scale(.95)}
 </style></head><body><main>
 <h1>Trim your video</h1><p>Everything happens on this device. Your video is never uploaded.</p>
 <section><input type="file" id="file" accept="video/*,.mkv,.mov,.ts" aria-label="Choose a video"></section>
 <div id="editor" hidden>
 <section><video id="v" controls playsinline></video>
 <div class="strip"><div></div><div id="sel"></div><input type="range" id="ra" step="0.001" aria-label="Start"><input type="range" id="rb" step="0.001" aria-label="End"></div>
-<div class="row"><label>Start <input type="text" id="ta"></label><button id="ma">Set to playhead</button></div>
-<div class="row"><label>End <input type="text" id="tb"></label><button id="mb">Set to playhead</button></div>
-<div class="row"><button id="back">Back 1 frame</button><button id="fwd">Forward 1 frame</button><button id="play">Play selection</button></div>
+<div class="row"><label>Start <input type="text" id="ta"></label></div>
+<div class="row"><label>End <input type="text" id="tb"></label></div>
+<div class="row"><button id="back">◀ Tiny step back</button><button id="fwd">Tiny step forward ▶</button><button id="play">Play selection</button></div>
 <div class="row" id="len"></div></section>
 <section><h2>1. Trim</h2>
-<div class="row"><label>Cut <select id="mode"><option value="exact">Exact (re-encodes)</option><option value="smart">Smart cut (experimental)</option><option value="fast">Instant (starts at a keyframe)</option></select></label></div>
+<div class="row"><label>Cut <select id="mode"><option value="exact">Exact</option><option value="smart">Smart cut</option><option value="fast">Instant</option></select></label></div>
 <div class="row" id="tip" role="status"></div>
+<ul class="help"><li><b>Smart cut:</b> Fast, and starts where you choose. Only works with H.264 videos. Play the result once to check it.</li>
+<li><b>Exact:</b> The most precise, but the slowest. Use it when Smart cut does not work.</li>
+<li><b>Instant:</b> The fastest, with no quality loss. The clip may start a few seconds early, so it can be longer than you chose.</li></ul>
 <div class="row"><button class="go" id="go">Trim video</button></div>
 <div class="row" id="msg" role="status"></div><button class="go" id="save" hidden>Save trimmed video</button></section>
 <section id="step2" hidden><h2>2. Compress (optional)</h2>
@@ -89,7 +97,7 @@ $('file').onchange=async e=>{
 v.onerror=()=>msg('This browser cannot preview the file. You can still type the start and end times.');
 $('ra').oninput=e=>set('a',+e.target.value);$('rb').oninput=e=>set('b',+e.target.value);
 $('ta').onchange=e=>set('a',parse(e.target.value));$('tb').onchange=e=>set('b',parse(e.target.value));
-$('ma').onclick=()=>set('a',v.currentTime,false);$('mb').onclick=()=>set('b',v.currentTime,false);
+
 $('back').onclick=()=>{v.pause();v.currentTime-=1/fps};$('fwd').onclick=()=>{v.pause();v.currentTime+=1/fps};
 $('play').onclick=()=>{v.currentTime=a;stop=b;v.play()};
 v.ontimeupdate=()=>{if(stop!==null&&v.currentTime>=stop){v.pause();stop=null}};
@@ -179,7 +187,7 @@ async function run(Format,start,end,exact,src=file,height=0){
  const type=await output.getMimeType();
  return handle?new Blob([await handle.getFile()],{type}):new Blob([target.buffer],{type});
 }
-const busy=x=>{for(const id of['go','go2','file','q','mode','ra','rb','ta','tb','ma','mb'])$(id).disabled=x;$('bar').hidden=$('cancel').hidden=!x;$('bar').value=0;if(!x)$('go2').disabled=!Q[$('q').value]};
+const busy=x=>{for(const id of['go','go2','file','q','mode','ra','rb','ta','tb'])$(id).disabled=x;$('bar').hidden=$('cancel').hidden=!x;$('bar').value=0;if(!x)$('go2').disabled=!Q[$('q').value]};
 const base=()=>file.name.replace(/\.[^.]+$/,'');
 const done=(blob,t0)=>'Done in '+((performance.now()-t0)/1000).toFixed(1)+' s, '+(blob.size/1e6).toFixed(1)+' MB';
 const cantEncode='this browser cannot encode this video with its audio. Try the latest Chrome or Edge';
