@@ -58,3 +58,9 @@ MP4 by default, WebM if the browser cannot keep the audio in MP4 (Exact, Instant
 - Ctrl/Cmd + O uploads, Space plays or pauses the selection, Enter trims (or presses a focused button), Tab and Shift + Tab move between boxes.
 - The shortcuts are listed under "Learn Shortcut Keys".
 - Tab on the last "End At" box loops back to the first "Start From" box.
+
+## Saving
+- "Choose save folder" (shown only where the browser supports `showDirectoryPicker`) stores the folder handle in IndexedDB. Chrome asks for access as needed.
+- If the folder is missing, the app asks for a different one. Existing files are not overwritten: a number is added to the name.
+- With no folder chosen, or after "Use default Downloads", files go to the normal download folder.
+- The homepage recommends Google Chrome on a computer.

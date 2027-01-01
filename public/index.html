@@ -33,8 +33,11 @@ details{margin-bottom:12px}summary{cursor:pointer}
 .seg[maxlength="3"]{width:3.4ch}.seg:focus{background:var(--accent);color:var(--on);outline:0}
 </style></head><body><main>
 <h1>Trim your video</h1><p>Everything happens on this device. Your video is never uploaded.</p>
+<p>For the best experience, use Google Chrome on a computer.</p>
 <details><summary>Learn Shortcut Keys</summary><ul><li><b>Ctrl + O</b> (Cmd + O on Mac): upload a video</li><li><b>Space</b>: play or pause the selection</li><li><b>Enter</b>: trim the video (on a highlighted button, presses that button)</li><li><b>Tab</b> / <b>Shift + Tab</b>: next / previous box</li><li><b>Digits</b>: the cursor moves on by itself when a box is full</li></ul></details>
 <section><input type="file" id="file" accept="video/*,.mkv,.mov,.ts" aria-label="Choose a video"></section>
+<section id="folder" hidden><div class="row"><button id="pick">Choose save folder</button><button id="unpick" hidden>Use default Downloads</button></div>
+<div class="row" id="where" role="status"></div></section>
 <div id="editor" hidden>
 <section><video id="v" controls playsinline></video>
 <div class="strip"><div></div><div id="sel"></div><input type="range" id="ra" step="0.001" aria-label="Start"><input type="range" id="rb" step="0.001" aria-label="End"></div>
@@ -257,9 +260,41 @@ $('go2').onclick=async()=>{
  busy(false);
 };
 $('cancel').onclick=()=>{cancelled=true;conv&&conv.cancel()};
-function give(data,filename){
- const l=document.createElement('a');l.href=URL.createObjectURL(data);l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),60000);
+let folder=null;
+const store=(mode,fn)=>new Promise((res,rej)=>{
+ const o=indexedDB.open('trimmer',1);
+ o.onupgradeneeded=()=>o.result.createObjectStore('s');o.onerror=()=>rej(o.error);
+ o.onsuccess=()=>{const tx=o.result.transaction('s',mode),r=fn(tx.objectStore('s'));tx.oncomplete=()=>{o.result.close();res(r.result)};tx.onerror=()=>rej(tx.error)};
+});
+const showFolder=()=>{$('where').textContent=folder?'Saving to folder: '+folder.name:'Saving to your default download folder.';$('unpick').hidden=!folder};
+if(window.showDirectoryPicker){
+ $('folder').hidden=false;showFolder();
+ store('readonly',s=>s.get('folder')).then(h=>{if(h&&!folder){folder=h;showFolder()}}).catch(()=>{});
 }
-$('save').onclick=()=>give(out,name);
-$('save2').onclick=()=>give(small,smallName);
+$('pick').onclick=async()=>{
+ try{folder=await showDirectoryPicker({id:'save',mode:'readwrite'})}
+ catch(e){if(e.name!='AbortError')$('where').textContent='That folder could not be used. Please choose a different one.';return}
+ showFolder();store('readwrite',s=>s.put(folder,'folder')).catch(()=>{});
+};
+$('unpick').onclick=()=>{folder=null;showFolder();store('readwrite',s=>s.delete('folder')).catch(()=>{})};
+async function give(data,filename,say){
+ if(!folder){
+  const l=document.createElement('a');l.href=URL.createObjectURL(data);l.download=filename;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),60000);return;
+ }
+ const dir=folder,opt={mode:'readwrite'};
+ try{
+  if(await dir.queryPermission(opt)!='granted'&&await dir.requestPermission(opt)!='granted')return say('Folder access was not allowed. Press Save again and allow it, or use default Downloads.');
+  say('Saving…');
+  const dot=filename.lastIndexOf('.');let free=filename;
+  for(let n=1;;n++){
+   try{await dir.getFileHandle(free)}catch(e){if(e.name=='NotFoundError')break;if(e.name!='TypeMismatchError')throw e}
+   free=filename.slice(0,dot)+' ('+n+')'+filename.slice(dot);
+  }
+  const file=await dir.getFileHandle(free,{create:true});
+  await data.stream().pipeTo(await file.createWritable());
+  say('Saved to '+dir.name+' as '+free);
+ }catch(e){say(e.name=='NotFoundError'?'The folder “'+dir.name+'” was not found. Choose a different save folder, then press Save again.':'Could not save: '+e.message)}
+}
+$('save').onclick=()=>give(out,name,msg);
+$('save2').onclick=()=>give(small,smallName,s=>$('msg2').textContent=s);
 </script></body></html>
