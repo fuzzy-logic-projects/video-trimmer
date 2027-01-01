@@ -57,3 +57,4 @@ MP4 by default, WebM if the browser cannot keep the audio in MP4 (Exact, Instant
 - The label is "Start From - End At". Each time has digit-only boxes (HH, MM, SS, milliseconds) that auto-advance. The first box is focused after upload.
 - Ctrl/Cmd + O uploads, Space plays or pauses the selection, Enter trims (or presses a focused button), Tab and Shift + Tab move between boxes.
 - The shortcuts are listed under "Learn Shortcut Keys".
+- Tab on the last "End At" box loops back to the first "Start From" box.
